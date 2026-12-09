@@ -1,0 +1,18 @@
+start_date: "2010-01-01"
+db_path: "data/portfolio.duckdb"
+
+assets:
+  - {ticker: SPY,    name: "S&P 500 ETF",          currency: USD}
+  - {ticker: QQQ,    name: "Nasdaq 100 ETF",       currency: USD}
+  - {ticker: TLT,    name: "US 20y+ Treasury ETF", currency: USD}
+  - {ticker: GLD,    name: "Gold ETF",             currency: USD}
+  - {ticker: EEM,    name: "Emerging Markets ETF", currency: USD}
+  - {ticker: ISF.L,  name: "iShares FTSE 100",     currency: GBp}   # quoted in PENCE
+  - {ticker: VUKE.L, name: "Vanguard FTSE 100",    currency: GBP}
+
+# Every FX rate is stored against ONE pivot currency: "units of CCY per 1 USD".
+# Any other pair is derived from these, user can pick any of these
+# currencies as their home currency.
+fx:
+  pivot: USD
+  currencies: [GBP, EUR, NGN, JPY, CNY, CHF, AUD, CAD]   # supported home currencies (USD is always supported)

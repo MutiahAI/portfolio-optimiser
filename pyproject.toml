@@ -7,7 +7,7 @@ build-backend = "setuptools.build_meta"
 name = "optimiser"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["pandas", "duckdb", "pyyaml"]
+dependencies = ["pandas", "duckdb", "pyyaml", "yfinance"]
 
 [project.optional-dependencies]
 dev = ["pytest", "ruff", "pre-commit"]
