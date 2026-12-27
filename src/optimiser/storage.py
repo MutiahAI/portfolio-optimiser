@@ -79,3 +79,27 @@ def last_date(con: duckdb.DuckDBPyConnection, table: str, key_col: str, key: str
     assert table in {"raw_prices", "raw_fx"} and key_col in {"ticker", "pair"}
     rows = con.execute(f"SELECT max(date) FROM {table} WHERE {key_col} = ?", [key]).fetchall()
     return rows[0][0]
+
+
+def read_fx_per_usd(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    """Wide table: index = date, one column per currency, value = units of CCY per 1 USD."""
+    df = con.execute(
+        "SELECT date, substr(pair, 4) AS ccy, rate FROM raw_fx WHERE pair LIKE 'USD%' ORDER BY date"
+    ).df()
+    wide = df.pivot(index="date", columns="ccy", values="rate")
+    wide.index = pd.to_datetime(wide.index)
+    wide.columns.name = None
+    return wide
+
+
+def read_close_wide(con: duckdb.DuckDBPyConnection, tickers: list[str]) -> pd.DataFrame:
+    """Wide table: index = date, one column per ticker, value = adjusted close (local ccy)."""
+    df = con.execute(
+        "SELECT date, ticker, close FROM raw_prices WHERE ticker IN (SELECT unnest(?)) "
+        "ORDER BY date",
+        [tickers],
+    ).df()
+    wide = df.pivot(index="date", columns="ticker", values="close")
+    wide.index = pd.to_datetime(wide.index)
+    wide.columns.name = None
+    return wide[[t for t in tickers if t in wide.columns]]
