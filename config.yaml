@@ -16,3 +16,13 @@ assets:
 fx:
   pivot: USD
   currencies: [GBP, EUR, NGN, JPY, CNY, CHF, AUD, CAD]   # supported home currencies (USD is always supported)
+
+# Data-quality report thresholds (python -m copilot.quality)
+quality:
+  min_history_years: 3        # less than this = too short for risk/ML work
+  max_gap_days: 7             # calendar days between observations before we flag a gap
+  stale_run_days: 5           # same value this many days in a row = probably stale
+  jump_threshold: {price: 0.25, fx: 0.10}   # |daily return| above this gets flagged
+  robust_z: 10                # ...and it must also be this extreme vs the series' own history
+  freshness_bdays: 5          # last observation older than this = refresh may be broken
+  report_dir: reports

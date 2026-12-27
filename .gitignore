@@ -33,3 +33,5 @@ mlruns/
 .vscode/
 .idea/
 .DS_Store
+
+reports/
