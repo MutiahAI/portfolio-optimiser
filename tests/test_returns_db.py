@@ -5,6 +5,7 @@ from datetime import date, datetime
 import pandas as pd
 import pytest
 
+from optimiser.clean import build_clean
 from optimiser.returns import load_home_returns
 from optimiser.storage import connect, upsert_fx, upsert_prices
 
@@ -42,5 +43,6 @@ def test_load_home_returns_from_db(tmp_path):
         ),
     )
     cfg = {"assets": [{"ticker": "SPY", "currency": "USD"}]}
+    build_clean(con, cfg)
     m = load_home_returns(con, cfg, "NGN", "M")
     assert m.loc["2024-02-29", "SPY"] == pytest.approx(0.10)

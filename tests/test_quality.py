@@ -87,3 +87,14 @@ def test_jump_detected_even_in_pegged_currency():
     s = pd.Series(197.0, index=idx)  # pegged: never moves...
     s.loc["2016-06-20":] = 280.0  # ...until a devaluation
     assert "jump" in checks(s, kind="fx")
+
+
+def test_known_event_is_marked_known_not_warn():
+    from optimiser.quality import mark_known_events
+
+    s = clean_series(seed=1) * 4
+    s.loc["2023-06-14":] *= 1.4
+    _, issues = check_series(s, "USDNGN", "fx", {}, AS_OF)
+    known = [{"series": "USDNGN", "date": "2023-06-15", "note": "unification"}]
+    out = mark_known_events(issues, known)
+    assert [(i.check, i.severity) for i in out] == [("jump", "known")]

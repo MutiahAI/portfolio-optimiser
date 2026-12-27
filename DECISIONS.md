@@ -75,17 +75,32 @@ Status is **Accepted**, **Open** (not decided yet) or **Superseded by D-xxx**.
 - **Date:** 2026-12-27 · **Status:** Accepted
 - **Decision:** `python -m copilot.quality` checks every series for: no data, non-positive values, history under 3 years, gaps over 7 calendar days, the same value 5+ times in a row, one-step moves over 25% (prices) or 10% (FX) that are also extreme against the series' own history (robust z > 10), likely pence/pound switches (about ×100 or ×0.01), and last observation over 5 business days old. Thresholds live in `config.yaml`.
 - **Why:** These are the common ways free data goes wrong. Two-part jump rule: big *and* unusual, so a normally volatile asset isn't flagged every week.
-- **Severity:** `error` (no data, non-positive, unit switch) = must fix before use; the command exits with code 1. `warn` = look, then either fix or record why it's fine (as in D-003 for the 2023 devaluation).
+- **Severity:** `error` (no data, non-positive, pence/pound switch in prices, misplaced decimal in FX) = must fix before use; the command exits with code 1. `warn` = look, then either fix or record why it's fine (as in D-003 for the 2023 devaluation).
 
 ## D-013: Tests never call the network
 - **Date:** 2026-11-11 · **Status:** Accepted
 - **Decision:** Tests use made-up or saved data only. `yfinance` is imported inside the fetch function so tests never load it.
 - **Why:** CI stays reliable and fast; a Yahoo outage can't turn CI red.
 
+## D-014: Bad ticks removed with a Hampel filter; removed values become empty, never guessed
+- **Date:** 2026-12-27 · **Status:** Accepted
+- **Context:** The first real quality report found many USD/NGN errors: values off by ×100 or ×0.01 for 1–2 days (misplaced decimal), one-day drops of 90–99% that reverse the next day, and short plateaus (e.g. about −14% for a week in June 2019) that snap back. Real events (June 2016 float, June 2023 unification, early 2024 devaluation, CHF in Jan 2015) are *level shifts* that stay.
+- **Decision:** `python -m copilot.clean` rebuilds `clean_prices` and `clean_fx` from raw on every refresh. On log values, it compares each day with the median of a centred 15-observation window. A day is removed if it is further from that median than both 5 robust standard deviations (local MAD × 1.4826) and a minimum move (8% FX, 20% prices). Removed values are set to NULL and written to `cleaning_log` with the raw value, the reference median and the reason. All analysis reads the clean layer.
+- **Why:** Spikes differ from the values on both sides; level shifts don't. A centred median removes spikes lasting up to 7 observations and keeps level shifts. NULL rather than interpolation means no invented prices; the FX alignment rule (D-009) then uses the last good rate.
+- **Alternatives:** Hand-editing each bad date (doesn't scale and isn't reproducible); a fixed return threshold (removes real devaluations); interpolation (invents data).
+- **Known limitations:** The newest ~7 days have neighbours on one side only, so they're judged on less evidence. They are re-judged on each refresh, because the clean layer is always rebuilt from raw. A genuine move that fully reverses within a week would also be removed; check `cleaning_log` for this.
+- **Not handled automatically:** a *persistent* pence/pound switch in prices (it looks like a level shift). It remains an `error` in the quality report and needs a manual fix.
+
+## D-015: Documented real events are marked "known" in the quality report
+- **Date:** 2026-12-27 · **Status:** Accepted
+- **Decision:** Real jumps are listed in `config.yaml` under `quality.known_events`. A jump within 3 days of a listed event is reported as `known` instead of `warn`, with the note attached.
+- **Why:** Real events should stay in the data (they *are* the FX risk) and stay visible in the report, without hiding new problems among the same warnings every run.
+- **Events listed:** USD/NGN 2016-06 (CBN float), 2023-06 (FX windows unified), 2024-01/02 (further devaluation); USD/CHF 2015-01-15 (SNB removes the floor).
+
 ---
 
 ## Open questions
 
 - **O-001: Where does the database live once deployed?** (week 3) GitHub Actions runners start empty, so a scheduled refresh there can't keep the database between runs. Options: commit a small DuckDB/Parquet snapshot, use object storage (e.g. S3/R2), or a hosted Postgres.
-- **O-002: Which warnings get fixed, and how?** For example, forward-fill a short gap, drop a bad tick, or keep a real devaluation. Decide after the first real quality report; each fix gets its own entry here.
+- ~~**O-002: Which warnings get fixed, and how?**~~ Resolved by D-014 (bad ticks) and D-015 (real events). Still to review after the clean-layer report: USD/NGN stale run from 2020-03-18 (19 observations; the official rate was held, then adjusted around 20 March 2020) and USD/CNY stale run from 2025-05-23 (10 observations; probably a stale Yahoo feed). Both are kept for now; monthly returns are barely affected.
 - **O-003: Nigerian equities.** Check whether Yahoo has usable NGX tickers. If not, NGN exposure comes only through the FX rate.

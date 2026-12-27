@@ -1,4 +1,4 @@
-"""All database access lives here."""
+"""All database access lives here. Nothing else in the project writes SQL."""
 
 from pathlib import Path
 
@@ -27,6 +27,23 @@ CREATE TABLE IF NOT EXISTS raw_fx (
     fetched_at TIMESTAMP NOT NULL,
     PRIMARY KEY (pair, date)
 );
+
+-- Clean layer: rebuilt from raw on every refresh (python -m copilot.clean).
+CREATE TABLE IF NOT EXISTS clean_prices (ticker VARCHAR, date DATE, close DOUBLE);
+CREATE TABLE IF NOT EXISTS clean_fx     (pair   VARCHAR, date DATE, rate  DOUBLE);
+
+-- Every value the cleaning step removed, and why.
+CREATE TABLE IF NOT EXISTS cleaning_log (
+    series     VARCHAR,
+    kind       VARCHAR,
+    date       DATE,
+    raw_value  DOUBLE,
+    reference  DOUBLE,   -- local median the value was compared against
+    deviation  DOUBLE,   -- raw_value / reference - 1
+    action     VARCHAR,
+    reason     VARCHAR,
+    run_at     TIMESTAMP
+);
 """
 
 PRICE_COLS = ["ticker", "date", "open", "high", "low", "close", "volume", "source", "fetched_at"]
@@ -34,18 +51,11 @@ FX_COLS = ["pair", "date", "rate", "source", "fetched_at"]
 
 
 def connect(db_path: str | Path, read_only: bool = False) -> duckdb.DuckDBPyConnection:
-    """Opens and sets up a connection to duckdb database file"""
     if not read_only:
-        Path(db_path).parent.mkdir(
-            parents=True, exist_ok=True
-        )  # Gets the folder where the database is contained.
-    con = duckdb.connect(
-        str(db_path), read_only=read_only
-    )  # Opens a connection to the database and stores it in con
+        Path(db_path).parent.mkdir(parents=True, exist_ok=True)
+    con = duckdb.connect(str(db_path), read_only=read_only)
     if not read_only:
-        con.execute(
-            SCHEMA
-        )  # If the connection is writable, executes a predefined SQL string stored in SCHEMA
+        con.execute(SCHEMA)
     return con
 
 
@@ -81,10 +91,16 @@ def last_date(con: duckdb.DuckDBPyConnection, table: str, key_col: str, key: str
     return rows[0][0]
 
 
-def read_fx_per_usd(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+def _layer(layer: str) -> str:
+    assert layer in {"raw", "clean"}, "layer must be 'raw' or 'clean'"
+    return layer
+
+
+def read_fx_per_usd(con: duckdb.DuckDBPyConnection, layer: str = "clean") -> pd.DataFrame:
     """Wide table: index = date, one column per currency, value = units of CCY per 1 USD."""
     df = con.execute(
-        "SELECT date, substr(pair, 4) AS ccy, rate FROM raw_fx WHERE pair LIKE 'USD%' ORDER BY date"
+        f"SELECT date, substr(pair, 4) AS ccy, rate FROM {_layer(layer)}_fx "
+        "WHERE pair LIKE 'USD%' AND rate IS NOT NULL ORDER BY date"
     ).df()
     wide = df.pivot(index="date", columns="ccy", values="rate")
     wide.index = pd.to_datetime(wide.index)
@@ -92,14 +108,51 @@ def read_fx_per_usd(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
     return wide
 
 
-def read_close_wide(con: duckdb.DuckDBPyConnection, tickers: list[str]) -> pd.DataFrame:
+def read_close_wide(
+    con: duckdb.DuckDBPyConnection, tickers: list[str], layer: str = "clean"
+) -> pd.DataFrame:
     """Wide table: index = date, one column per ticker, value = adjusted close (local ccy)."""
     df = con.execute(
-        "SELECT date, ticker, close FROM raw_prices WHERE ticker IN (SELECT unnest(?)) "
-        "ORDER BY date",
+        f"SELECT date, ticker, close FROM {_layer(layer)}_prices "
+        "WHERE ticker IN (SELECT unnest(?)) AND close IS NOT NULL ORDER BY date",
         [tickers],
     ).df()
     wide = df.pivot(index="date", columns="ticker", values="close")
     wide.index = pd.to_datetime(wide.index)
     wide.columns.name = None
     return wide[[t for t in tickers if t in wide.columns]]
+
+
+def read_series_long(con: duckdb.DuckDBPyConnection, kind: str, layer: str) -> pd.DataFrame:
+    """Long table with columns (series, date, value) for 'price' or 'fx'."""
+    table, key, val = {"price": ("prices", "ticker", "close"), "fx": ("fx", "pair", "rate")}[kind]
+    return con.execute(
+        f"SELECT {key} AS series, date, {val} AS value FROM {_layer(layer)}_{table} "
+        "ORDER BY series, date"
+    ).df()
+
+
+def replace_clean_layer(
+    con: duckdb.DuckDBPyConnection, prices: pd.DataFrame, fx: pd.DataFrame, log: pd.DataFrame
+) -> None:
+    """Swap in a freshly built clean layer in one transaction (all or nothing)."""
+    con.execute("BEGIN TRANSACTION")
+    try:
+        for table, df, cols in [
+            ("clean_prices", prices, ["ticker", "date", "close"]),
+            ("clean_fx", fx, ["pair", "date", "rate"]),
+            ("cleaning_log", log, None),
+        ]:
+            con.execute(f"DELETE FROM {table}")
+            if not df.empty:
+                con.register("incoming", df[cols] if cols else df)
+                con.execute(f"INSERT INTO {table} SELECT * FROM incoming")
+                con.unregister("incoming")
+        con.execute("COMMIT")
+    except Exception:
+        con.execute("ROLLBACK")
+        raise
+
+
+def read_cleaning_log(con: duckdb.DuckDBPyConnection) -> pd.DataFrame:
+    return con.execute("SELECT * FROM cleaning_log ORDER BY series, date").df()
