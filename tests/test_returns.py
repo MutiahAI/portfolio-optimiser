@@ -3,7 +3,7 @@
 import pandas as pd
 import pytest
 
-from optimiser.fx import to_home_currency
+from optimiser.fx import convert_to_home_currency
 from optimiser.returns import (
     align_fx,
     daily_returns,
@@ -34,7 +34,9 @@ def test_gbp_pence_asset_for_ngn_investor_hand_calc():
 
     r = p.pct_change().iloc[-1]
     assert r == pytest.approx(0.173333, abs=1e-6)
-    assert r == pytest.approx(to_home_currency(0.10, 2000 / 1875 - 1))  # same as the formula
+    assert r == pytest.approx(
+        convert_to_home_currency(0.10, 2000 / 1875 - 1)
+    )  # same as the formula
 
 
 def test_same_currency_is_unchanged():
