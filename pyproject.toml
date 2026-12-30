@@ -7,10 +7,10 @@ build-backend = "setuptools.build_meta"
 name = "optimiser"
 version = "0.1.0"
 requires-python = ">=3.11"
-dependencies = ["pandas", "duckdb", "pyyaml", "yfinance"]
+dependencies = ["pandas", "duckdb", "pyyaml", "yfinance", "scipy", "scikit-learn"]
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff", "pre-commit"]
+dev = ["pytest", "ruff", "pre-commit", "openpyxl"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

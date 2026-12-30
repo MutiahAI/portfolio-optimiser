@@ -104,3 +104,43 @@ Status is **Accepted**, **Open** (not decided yet) or **Superseded by D-xxx**.
 - **O-001: Where does the database live once deployed?** (week 3) GitHub Actions runners start empty, so a scheduled refresh there can't keep the database between runs. Options: commit a small DuckDB/Parquet snapshot, use object storage (e.g. S3/R2), or a hosted Postgres.
 - ~~**O-002: Which warnings get fixed, and how?**~~ Resolved by D-014 (bad ticks) and D-015 (real events). Still to review after the clean-layer report: USD/NGN stale run from 2020-03-18 (19 observations; the official rate was held, then adjusted around 20 March 2020) and USD/CNY stale run from 2025-05-23 (10 observations; probably a stale Yahoo feed). Both are kept for now; monthly returns are barely affected.
 - **O-003: Nigerian equities.** Check whether Yahoo has usable NGX tickers. If not, NGN exposure comes only through the FX rate.
+
+
+## D-016: Risk conventions
+- **Date:** 2026-12-30 · **Status:** Accepted
+- **Decision:** VaR and CVaR are positive numbers meaning a loss, and are not clipped at zero. Simple returns. Historical VaR uses linear interpolation (Excel `PERCENTILE.INC`); historical CVaR is the mean of all returns at or beyond it. The sample mean is kept in parametric and Cornish-Fisher VaR. Standard deviation uses n − 1; skewness and kurtosis are bias-corrected (Excel `SKEW`, `KURT`). Jarque-Bera uses uncorrected moments, as the test is defined. Weights are constant, i.e. rebalanced every period.
+- **Why:** Small differences here are the usual reason two correct-looking VaR numbers disagree. Matching Excel lets the reference spreadsheet check the code exactly.
+
+## D-017: Two horizons, no square-root-of-time scaling
+- **Date:** 2026-12-30 · **Status:** Accepted
+- **Decision:** 1-month risk from month-end returns is what the user's risk limit is compared with. 1-day risk is used for backtesting. An unfinished final month is dropped.
+- **Why:** The limit is phrased as "a bad month", but only daily data has enough observations to backtest.
+- **Alternatives:** Daily VaR × √21 (assumes independent returns with constant volatility).
+- **Known limitation:** About 170 months contain fewer than 2 observations in the 1% tail. Historical VaR is marked low confidence below 5 expected tail observations, so use 95% for the user's limit.
+
+## D-018: Daily portfolio returns use shared trading dates, matched on prices
+- **Date:** 2026-12-30 · **Status:** Accepted
+- **Decision:** Keep only dates when every asset has a price, then compute returns.
+- **Why:** Computing returns first and then dropping incomplete dates would silently lose one market's move whenever the other had a holiday.
+- **Trade-off:** A few "1-day" returns span a holiday. US and UK closes are also hours apart, so daily cross-market correlations are somewhat understated; monthly ones barely are.
+
+## D-019: Cornish-Fisher is flagged when it stops being valid
+- **Date:** 2026-12-30 · **Status:** Accepted
+- **Decision:** The result carries `valid=False` when the adjusted quantile doesn't rise steadily for z between −6 and 6. It is still reported, but never as a headline number.
+- **Why:** With no skew the formula fails once excess kurtosis passes 8. One devaluation in the window is enough, and the output can then be nonsense (e.g. 95% VaR below zero).
+
+## D-020: FX share of risk from covariance shares
+- **Date:** 2026-12-30 · **Status:** Accepted
+- **Decision:** Portfolio return = asset part + FX part + interaction. Each part's share is Cov(part, portfolio) / Var(portfolio).
+- **Why:** The shares add up to exactly 100%, and a hedge shows up naturally as a negative share.
+
+## D-021: VaR backtest design
+- **Date:** 2026-12-30 · **Status:** Accepted
+- **Decision:** 500-day rolling window using only earlier days. Kupiec test for the number of breaches, Christoffersen for clustering, both at 5% significance.
+- **Why:** 500 days gives 5 expected observations in the 1% tail; 250 would give 2.5.
+- **Known limitation:** The cleaning step (D-014) uses a centred window, so it sees up to 7 observations ahead. The report compares breach dates on clean and raw data to show the effect.
+
+## D-022: Reference spreadsheet as an independent check
+- **Date:** 2026-12-30 · **Status:** Accepted
+- **Decision:** `tests/fixtures/risk_reference.xlsx` calculates every result with cell formulas from a frozen 60-month CSV, and the tests compare the engine with it. Rebuild with `python tools/build_reference.py --from-db`, then open and save in Excel.
+- **Why:** The clean layer is rebuilt on every refresh, so live data would make the expected values move.
